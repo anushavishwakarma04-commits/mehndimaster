@@ -14,10 +14,10 @@ $completed_bookings = $conn->query("SELECT COUNT(*) as count FROM bookings WHERE
 
 // Get recent bookings
 $recent_bookings = $conn->query("
-    SELECT b.*, u.name as artist_name, ap.rating
+    SELECT b.*, u.name as artist_name, a.rating
     FROM bookings b
-    JOIN artist_profiles ap ON b.artist_id = ap.artist_id
-    JOIN users u ON ap.user_id = u.user_id
+    JOIN artists a ON b.artist_id = a.artist_id
+    JOIN users u ON a.user_id = u.user_id
     WHERE b.client_id = $client_id
     ORDER BY b.created_at DESC
     LIMIT 5
@@ -188,7 +188,13 @@ $recent_bookings = $conn->query("
                                 <tr>
                                     <td><strong><?php echo $booking['artist_name']; ?></strong><br><span class="text-muted">Rating: ⭐ <?php echo $booking['rating']; ?>/5</span></td>
                                     <td><?php echo date('d M Y', strtotime($booking['event_date'])); ?></td>
-                                    <td><?php echo substr($booking['venue_location'], 0, 20); ?>...</td>
+                                    <td>
+                                    <?php
+                                    $location = $booking['venue_location'] ?? 'Not specified';
+                                    echo substr($location, 0, 20);
+                                    if (strlen($location) > 20) echo '...';
+                                    ?>
+                                    </td>                                    
                                     <td><strong>₹<?php echo number_format($booking['estimated_price']); ?></strong></td>
                                     <td>
                                         <span class="booking-status status-<?php echo $booking['status']; ?>">
@@ -202,7 +208,7 @@ $recent_bookings = $conn->query("
                             <?php endwhile; ?>
                         </tbody>
                     </table>
-                </div>
+                </div>  
             </div>
         </div>
     </div>

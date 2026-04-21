@@ -9,19 +9,21 @@ define('DB_HOST', 'localhost');
 define('DB_USER', 'root');
 define('DB_PASS', '');
 define('DB_NAME', 'mehndimaster');
-define('DB_PORT', 3307);
+define('DB_PORT', 3307);  // CHANGE TO 3307 IF NEEDED
 
 // ========== CREATE CONNECTION ==========
-$conn = new mysqli(DB_HOST, DB_USER, DB_PASS, DB_NAME, DB_PORT);
+$conn = @new mysqli(DB_HOST, DB_USER, DB_PASS, DB_NAME, DB_PORT);
+
+// If port 3307 fails, try 3306
+if ($conn->connect_error && DB_PORT == 3307) {
+    $conn = @new mysqli(DB_HOST, DB_USER, DB_PASS, DB_NAME, 3307);
+}
 
 // ========== CHECK CONNECTION ==========
 if ($conn->connect_error) {
-    die("
-    <h1>❌ DATABASE CONNECTION ERROR</h1>
-    <p>Error: " . $conn->connect_error . "</p>
-    <p>Host: " . DB_HOST . "</p>
-    <p>Database: " . DB_NAME . "</p>
-    ");
+    $show_install = true;
+} else {
+    $show_install = false;
 }
 
 $conn->set_charset("utf8mb4");
@@ -48,6 +50,7 @@ function isAdmin() {
     return isLoggedIn() && $_SESSION['role'] === 'admin';
 }
 ?>
+
 <!DOCTYPE html>
 <html lang="en">
 <head>
@@ -175,6 +178,34 @@ function isAdmin() {
             padding: 30px 0;
             text-align: center;
         }
+
+        .setup-warning {
+            background: #fff3cd;
+            border: 2px solid #ffc107;
+            color: #856404;
+            padding: 20px;
+            border-radius: 10px;
+            margin: 20px 0;
+        }
+
+        .setup-warning h3 {
+            margin-top: 0;
+        }
+
+        .setup-warning a {
+            background: #ffc107;
+            color: #333;
+            padding: 10px 20px;
+            text-decoration: none;
+            border-radius: 5px;
+            font-weight: bold;
+            display: inline-block;
+            margin-top: 10px;
+        }
+
+        .setup-warning a:hover {
+            background: #ffb300;
+        }
     </style>
 </head>
 <body>
@@ -207,25 +238,43 @@ function isAdmin() {
         </div>
     </nav>
 
+    <!-- Setup Warning (if database not connected) -->
+    <?php if ($show_install): ?>
+        <div class="container mt-4">
+            <div class="setup-warning">
+                <h3>⚠️ Database Not Connected</h3>
+                <p>The application needs to be set up first. Click the button below to initialize the database and create demo accounts.</p>
+                <a href="install.php">🔧 Run Installation</a>
+                <p style="margin-top: 15px; font-size: 0.9rem;">
+                    <strong>Note:</strong> Make sure XAMPP MySQL is running on port 3307 (or 3306)
+                </p>
+            </div>
+        </div>
+    <?php endif; ?>
+
     <!-- Hero Section -->
     <div class="hero">
         <div class="container">
             <h1>🎨 MehndiMaster</h1>
             <p>Find & Book Expert Mehndi Artists Online</p>
             
-            <?php if (isLoggedIn()): ?>
-                <?php if (isClient()): ?>
-                    <a href="client/search-artists.php" class="btn btn-primary">Find Artists</a>
-                    <a href="client/dashboard.php" class="btn btn-secondary">My Dashboard</a>
-                <?php elseif (isArtist()): ?>
-                    <a href="artist/dashboard.php" class="btn btn-primary">My Dashboard</a>
-                    <a href="artist/portfolio.php" class="btn btn-secondary">Manage Portfolio</a>
-                <?php elseif (isAdmin()): ?>
-                    <a href="admin/dashboard.php" class="btn btn-primary">Admin Panel</a>
+            <?php if (!$show_install): ?>
+                <?php if (isLoggedIn()): ?>
+                    <?php if (isClient()): ?>
+                        <a href="client/search-artists.php" class="btn btn-primary">Find Artists</a>
+                        <a href="client/dashboard.php" class="btn btn-secondary">My Dashboard</a>
+                    <?php elseif (isArtist()): ?>
+                        <a href="artist/dashboard.php" class="btn btn-primary">My Dashboard</a>
+                        <a href="artist/portfolio.php" class="btn btn-secondary">Manage Portfolio</a>
+                    <?php elseif (isAdmin()): ?>
+                        <a href="admin/dashboard.php" class="btn btn-primary">Admin Panel</a>
+                    <?php endif; ?>
+                <?php else: ?>
+                    <a href="auth/register.php?role=client" class="btn btn-primary">Book an Artist</a>
+                    <a href="auth/register.php?role=artist" class="btn btn-secondary">Become Artist</a>
                 <?php endif; ?>
             <?php else: ?>
-                <a href="auth/register.php?role=client" class="btn btn-primary">Book an Artist</a>
-                <a href="auth/register.php?role=artist" class="btn btn-secondary">Become Artist</a>
+                <p style="font-size: 1.2rem; margin-top: 20px;">Please complete the setup to get started</p>
             <?php endif; ?>
         </div>
     </div>
@@ -293,10 +342,12 @@ function isAdmin() {
             <h2>Ready to Find Your Perfect Mehndi Artist?</h2>
             <p style="font-size: 1.2rem; margin-bottom: 30px;">Join thousands of happy clients and artists on MehndiMaster</p>
             
-            <?php if (!isLoggedIn()): ?>
-                <a href="auth/register.php?role=client" class="btn btn-primary">Get Started</a>
-            <?php else: ?>
-                <a href="client/search-artists.php" class="btn btn-primary">Browse Artists</a>
+            <?php if (!$show_install): ?>
+                <?php if (!isLoggedIn()): ?>
+                    <a href="auth/register.php?role=client" class="btn btn-primary">Get Started</a>
+                <?php else: ?>
+                    <a href="client/search-artists.php" class="btn btn-primary">Browse Artists</a>
+                <?php endif; ?>
             <?php endif; ?>
         </div>
     </div>

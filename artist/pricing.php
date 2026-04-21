@@ -5,48 +5,60 @@ if (!isArtist()) {
     redirect('../auth/login.php');
 }
 
-$user_id = $_SESSION['user_id'];
-$artist = getArtistByUserId($user_id);
+$artist_user_id = $_SESSION['user_id'];
+$user = $conn->query("SELECT * FROM users WHERE user_id = $artist_user_id")->fetch_assoc();
+$artist = $conn->query("SELECT * FROM artists WHERE user_id = $artist_user_id")->fetch_assoc();
+
+if (!$artist) {
+    redirect('dashboard.php');
+}
+
 $artist_id = $artist['artist_id'];
-
-$success = '';
 $error = '';
+$success = '';
 
-// Handle Adding a New Package
-if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['add_package'])) {
-    $package_name = sanitize($_POST['package_name']);
-    $description = sanitize($_POST['description']);
-    $base_price = floatval($_POST['base_price']);
-    $design_type = sanitize($_POST['design_type']);
-    $estimated_duration_hours = intval($_POST['estimated_duration_hours']);
-    $max_people = intval($_POST['max_people']);
+// Handle add package
+if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action']) && $_POST['action'] === 'add') {
+    $package_name = sanitize($_POST['package_name'] ?? '');
+    $package_type = sanitize($_POST['package_type'] ?? '');
+    $base_price = floatval($_POST['base_price'] ?? 0);
+    $price_per_person = floatval($_POST['price_per_person'] ?? 0);
+    $description = sanitize($_POST['description'] ?? '');
 
-    if (empty($package_name) || empty($base_price) || empty($design_type)) {
-        $error = "Package name, base price, and design type are required!";
+    if (empty($package_name) || $base_price <= 0 || $price_per_person <= 0) {
+        $error = "⚠️ All fields are required and prices must be greater than 0!";
     } else {
-        $sql = "INSERT INTO packages (artist_id, package_name, description, base_price, design_type, estimated_duration_hours, max_people) 
-                VALUES ($artist_id, '$package_name', '$description', $base_price, '$design_type', $estimated_duration_hours, $max_people)";
+        $sql = "INSERT INTO pricing (artist_id, package_name, package_type, base_price, price_per_person, description)
+                VALUES ($artist_id, '$package_name', '$package_type', $base_price, $price_per_person, '$description')";
         
         if ($conn->query($sql)) {
-            $success = "Package added successfully!";
+            $success = "✅ Package added successfully!";
         } else {
-            $error = "Error adding package: " . $conn->error;
+            $error = "❌ Error: " . $conn->error;
         }
     }
 }
 
-// Handle Package Deletion
+// Handle delete package
 if (isset($_GET['delete'])) {
-    $package_id = intval($_GET['delete']);
-    if ($conn->query("DELETE FROM packages WHERE package_id = $package_id AND artist_id = $artist_id")) {
-        $success = "Package deleted successfully!";
+    $pricing_id = intval($_GET['delete']);
+    if ($conn->query("DELETE FROM pricing WHERE pricing_id = $pricing_id AND artist_id = $artist_id")) {
+        $success = "✅ Package deleted!";
     } else {
-        $error = "Error deleting package!";
+        $error = "❌ Error deleting package!";
     }
 }
 
-// Fetch Existing Packages
-$packages = $conn->query("SELECT * FROM packages WHERE artist_id = $artist_id ORDER BY created_at DESC");
+// Get all packages for this artist - FIXED TABLE NAME
+$packages = $conn->query("
+    SELECT * FROM pricing 
+    WHERE artist_id = $artist_id 
+    ORDER BY base_price ASC
+");
+
+if (!$packages) {
+    die("Error: " . $conn->error);
+}
 ?>
 
 <!DOCTYPE html>
@@ -54,139 +66,155 @@ $packages = $conn->query("SELECT * FROM packages WHERE artist_id = $artist_id OR
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Pricing & Packages - MehndiMaster</title>
+    <title>Manage Packages - MehndiMaster Artist</title>
     <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet">
     <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.0/font/bootstrap-icons.css">
     <style>
-        body { background-color: #f8f9fa; }
+        body { background: #f8f9fa; }
         .navbar { background: linear-gradient(135deg, #667eea 0%, #764ba2 100%); }
-        .card { border: none; border-radius: 12px; box-shadow: 0 4px 15px rgba(0,0,0,0.08); margin-bottom: 20px; }
+        .card { border: none; border-radius: 12px; box-shadow: 0 4px 15px rgba(0,0,0,0.08); }
+        .form-label { font-weight: 600; }
         .btn-primary { background: linear-gradient(135deg, #667eea 0%, #764ba2 100%); border: none; }
-        .btn-primary:hover { background: linear-gradient(135deg, #764ba2 0%, #667eea 100%); transform: translateY(-2px); }
+        .package-card { background: white; padding: 15px; border-radius: 8px; margin-bottom: 12px; border-left: 4px solid #667eea; display: flex; justify-content: space-between; align-items: center; }
+        .badge-simple { background: #e7f3ff; color: #004085; }
+        .badge-bridal { background: #fce4ec; color: #880e4f; }
+        .badge-heavy { background: #fff3e0; color: #e65100; }
+        .badge-custom { background: #f3e5f5; color: #4a148c; }
     </style>
 </head>
 <body>
+    <!-- Navbar -->
     <nav class="navbar navbar-expand-lg navbar-dark">
         <div class="container-fluid">
-            <a class="navbar-brand" href="dashboard.php">🎨 MehndiMaster</a>
-            <div class="collapse navbar-collapse" id="navbarNav">
-                <ul class="navbar-nav ms-auto">
-                    <li class="nav-item"><a class="nav-link" href="dashboard.php">Dashboard</a></li>
-                    <li class="nav-item"><a class="nav-link" href="portfolio.php">Portfolio</a></li>
-                    <li class="nav-item"><a class="nav-link" href="availability.php">Availability</a></li>
-                </ul>
+            <a class="navbar-brand" href="../index.php">🎨 MehndiMaster</a>
+            <div class="ms-auto">
+                <span class="text-white me-3">👤 <?php echo htmlspecialchars($user['name']); ?></span>
+                <a href="dashboard.php" class="btn btn-outline-light">Dashboard</a>
+                <a href="../auth/logout.php" class="btn btn-outline-light">Logout</a>
             </div>
         </div>
     </nav>
 
-    <div class="container mt-4">
-        <h2 class="mb-4"><i class="bi bi-tag"></i> Manage Pricing Packages</h2>
+    <div class="container mt-4 pb-5">
+        <h2 class="mb-4"><i class="bi bi-tag"></i> Manage My Packages</h2>
 
         <?php if ($success): ?>
-            <div class="alert alert-success alert-dismissible fade show" role="alert">
-                <?php echo $success; ?>
+            <div class="alert alert-success alert-dismissible fade show">
+                <i class="bi bi-check-circle"></i> <?php echo $success; ?>
                 <button type="button" class="btn-close" data-bs-dismiss="alert"></button>
             </div>
         <?php endif; ?>
 
         <?php if ($error): ?>
-            <div class="alert alert-danger alert-dismissible fade show" role="alert">
-                <?php echo $error; ?>
+            <div class="alert alert-danger alert-dismissible fade show">
+                <i class="bi bi-exclamation-circle"></i> <?php echo $error; ?>
                 <button type="button" class="btn-close" data-bs-dismiss="alert"></button>
             </div>
         <?php endif; ?>
 
         <div class="row">
-            <div class="col-md-4">
-                <div class="card">
-                    <div class="card-header bg-white border-bottom">
-                        <h5 class="mb-0"><i class="bi bi-plus-circle"></i> Add New Package</h5>
-                    </div>
-                    <div class="card-body">
-                        <form method="POST">
-                            <div class="mb-3">
-                                <label class="form-label">Package Name *</label>
-                                <input type="text" class="form-control" name="package_name" required placeholder="e.g. Bridal Deluxe">
-                            </div>
-                            <div class="mb-3">
-                                <label class="form-label">Design Type *</label>
-                                <select class="form-select" name="design_type" required>
-                                    <option value="simple">Simple Design</option>
-                                    <option value="bridal">Bridal Design</option>
-                                    <option value="heavy">Heavy Design</option>
-                                    <option value="custom">Custom Design</option>
-                                </select>
-                            </div>
-                            <div class="mb-3">
-                                <label class="form-label">Base Price (₹) *</label>
-                                <input type="number" class="form-control" name="base_price" required min="0" step="50">
-                            </div>
-                            <div class="mb-3">
-                                <label class="form-label">Est. Duration (Hours)</label>
-                                <input type="number" class="form-control" name="estimated_duration_hours" min="1" value="2">
-                            </div>
-                            <div class="mb-3">
-                                <label class="form-label">Max People Included</label>
-                                <input type="number" class="form-control" name="max_people" min="1" value="1">
-                            </div>
-                            <div class="mb-3">
-                                <label class="form-label">Description</label>
-                                <textarea class="form-control" name="description" rows="3" placeholder="What's included in this package?"></textarea>
-                            </div>
-                            <button type="submit" name="add_package" class="btn btn-primary w-100">
-                                <i class="bi bi-check-circle"></i> Create Package
-                            </button>
-                        </form>
-                    </div>
+            <!-- Add Package Form -->
+            <div class="col-lg-4 mb-4">
+                <div class="card p-4">
+                    <h5 class="mb-4"><i class="bi bi-plus-circle"></i> Add New Package</h5>
+                    <form method="POST">
+                        <input type="hidden" name="action" value="add">
+
+                        <div class="mb-3">
+                            <label class="form-label">Package Name *</label>
+                            <input type="text" class="form-control" name="package_name" placeholder="e.g., Bridal Mehndi" required>
+                        </div>
+
+                        <div class="mb-3">
+                            <label class="form-label">Package Type *</label>
+                            <select class="form-select" name="package_type" required>
+                                <option value="">Select Type</option>
+                                <option value="simple">🌟 Simple Design</option>
+                                <option value="bridal">💕 Bridal Design</option>
+                                <option value="heavy">👑 Heavy Design</option>
+                                <option value="custom">✨ Custom Design</option>
+                            </select>
+                        </div>
+
+                        <div class="mb-3">
+                            <label class="form-label">Base Price (₹) *</label>
+                            <input type="number" class="form-control" name="base_price" placeholder="5000" step="100" min="1" required>
+                            <small class="text-muted">Minimum charge for this package</small>
+                        </div>
+
+                        <div class="mb-3">
+                            <label class="form-label">Price Per Person (₹) *</label>
+                            <input type="number" class="form-control" name="price_per_person" placeholder="500" step="50" min="1" required>
+                            <small class="text-muted">Additional charge per guest</small>
+                        </div>
+
+                        <div class="mb-3">
+                            <label class="form-label">Description</label>
+                            <textarea class="form-control" name="description" rows="3" placeholder="What's included in this package?"></textarea>
+                        </div>
+
+                        <button type="submit" class="btn btn-primary w-100">
+                            <i class="bi bi-plus"></i> Add Package
+                        </button>
+                    </form>
                 </div>
             </div>
 
-            <div class="col-md-8">
-                <div class="card">
-                    <div class="card-header bg-white border-bottom">
-                        <h5 class="mb-0"><i class="bi bi-box-seam"></i> Your Current Packages</h5>
-                    </div>
-                    <div class="card-body">
-                        <?php if ($packages && $packages->num_rows > 0): ?>
-                            <div class="table-responsive">
-                                <table class="table table-hover">
-                                    <thead>
-                                        <tr>
-                                            <th>Package Name</th>
-                                            <th>Type</th>
-                                            <th>Price</th>
-                                            <th>Duration</th>
-                                            <th>Action</th>
-                                        </tr>
-                                    </thead>
-                                    <tbody>
-                                        <?php while ($pkg = $packages->fetch_assoc()): ?>
-                                            <tr>
-                                                <td>
-                                                    <strong><?php echo $pkg['package_name']; ?></strong><br>
-                                                    <small class="text-muted"><?php echo substr($pkg['description'] ?? '', 0, 50); ?>...</small>
-                                                </td>
-                                                <td><span class="badge bg-info"><?php echo ucfirst($pkg['design_type']); ?></span></td>
-                                                <td><strong style="color: #667eea;">₹<?php echo number_format($pkg['base_price']); ?></strong></td>
-                                                <td><?php echo $pkg['estimated_duration_hours']; ?> hrs</td>
-                                                <td>
-                                                    <a href="?delete=<?php echo $pkg['package_id']; ?>" class="btn btn-sm btn-outline-danger" onclick="return confirm('Are you sure you want to delete this package?');">
-                                                        <i class="bi bi-trash"></i>
-                                                    </a>
-                                                </td>
-                                            </tr>
-                                        <?php endwhile; ?>
-                                    </tbody>
-                                </table>
+            <!-- All Packages List -->
+            <div class="col-lg-8">
+                <div class="card p-4">
+                    <h5 class="mb-4">
+                        <i class="bi bi-list-ul"></i> My Packages 
+                        <span class="badge bg-primary"><?php echo $packages->num_rows; ?></span>
+                    </h5>
+
+                    <?php if ($packages->num_rows > 0): ?>
+                        <?php while ($pkg = $packages->fetch_assoc()): ?>
+                            <div class="package-card">
+                                <div>
+                                    <h6 class="mb-1"><?php echo htmlspecialchars($pkg['package_name']); ?></h6>
+                                    <p class="mb-1" style="font-size: 0.9rem; color: #666;">
+                                        <?php echo htmlspecialchars($pkg['description']); ?>
+                                    </p>
+                                    <div style="display: flex; gap: 15px; font-size: 0.9rem;">
+                                        <span><strong>Type:</strong> <span class="badge badge-<?php echo $pkg['package_type']; ?>"><?php echo ucfirst($pkg['package_type']); ?></span></span>
+                                        <span><strong>Base:</strong> ₹<?php echo number_format($pkg['base_price']); ?></span>
+                                        <span><strong>Per Person:</strong> ₹<?php echo number_format($pkg['price_per_person']); ?></span>
+                                    </div>
+                                </div>
+                                <div>
+                                    <a href="?delete=<?php echo $pkg['pricing_id']; ?>" class="btn btn-sm btn-danger" onclick="return confirm('Delete this package?')">
+                                        <i class="bi bi-trash"></i> Delete
+                                    </a>
+                                </div>
                             </div>
-                        <?php else: ?>
-                            <div class="alert alert-info mb-0">
-                                <i class="bi bi-info-circle"></i> You haven't created any packages yet. Clients need these to book your services!
-                            </div>
-                        <?php endif; ?>
-                    </div>
+                        <?php endwhile; ?>
+                    <?php else: ?>
+                        <div class="alert alert-info mb-0">
+                            <i class="bi bi-info-circle"></i> You haven't created any packages yet. Add your first package!
+                        </div>
+                    <?php endif; ?>
+                </div>
+
+                <!-- Pricing Guide -->
+                <div class="card p-4 mt-4">
+                    <h5 class="mb-3"><i class="bi bi-lightbulb"></i> Pricing Tips</h5>
+                    <ul class="small mb-0">
+                        <li><strong>Base Price:</strong> Minimum charge regardless of guest count</li>
+                        <li><strong>Per Person Price:</strong> Additional amount charged for each guest</li>
+                        <li><strong>Example:</strong> Base ₹5000 + ₹500 × 50 guests = ₹30,000 total</li>
+                        <li>Add multiple packages at different price points to attract more clients</li>
+                        <li>Use clear descriptions to help clients understand the differences</li>
+                    </ul>
                 </div>
             </div>
+        </div>
+
+        <!-- Navigation Links -->
+        <div class="mt-4">
+            <a href="dashboard.php" class="btn btn-outline-primary">
+                <i class="bi bi-arrow-left"></i> Back to Dashboard
+            </a>
         </div>
     </div>
 

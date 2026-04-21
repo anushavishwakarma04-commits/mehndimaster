@@ -5,28 +5,45 @@ if (!isArtist()) {
     redirect('../auth/login.php');
 }
 
-$user_id = $_SESSION['user_id'];
-$artist = getArtistByUserId($user_id);
+$artist_user_id = $_SESSION['user_id'];
+$user = $conn->query("SELECT * FROM users WHERE user_id = $artist_user_id")->fetch_assoc();
+
+// Get artist profile
+$artist = $conn->query("SELECT * FROM artists WHERE user_id = $artist_user_id")->fetch_assoc();
+
+if (!$artist) {
+    // Create artist profile if doesn't exist
+    $conn->query("INSERT INTO artists (user_id, experience_years, price_per_person, rating) 
+                 VALUES ($artist_user_id, 0, 500, 0)");
+    $artist = $conn->query("SELECT * FROM artists WHERE user_id = $artist_user_id")->fetch_assoc();
+}
+
 $artist_id = $artist['artist_id'];
 
 // Get statistics
-$total_bookings = $conn->query("SELECT COUNT(*) as count FROM bookings WHERE artist_id = $artist_id")->fetch_assoc();
-$pending_requests = $conn->query("SELECT COUNT(*) as count FROM bookings WHERE artist_id = $artist_id AND status = 'pending'")->fetch_assoc();
-$completed_events = $conn->query("SELECT COUNT(*) as count FROM bookings WHERE artist_id = $artist_id AND status = 'completed'")->fetch_assoc();
+$total_bookings = $conn->query("SELECT COUNT(*) as count FROM bookings WHERE artist_id = $artist_id")->fetch_assoc()['count'];
+$pending_bookings = $conn->query("SELECT COUNT(*) as count FROM bookings WHERE artist_id = $artist_id AND status = 'pending'")->fetch_assoc()['count'];
+$confirmed_bookings = $conn->query("SELECT COUNT(*) as count FROM bookings WHERE artist_id = $artist_id AND status = 'confirmed'")->fetch_assoc()['count'];
+$completed_bookings = $conn->query("SELECT COUNT(*) as count FROM bookings WHERE artist_id = $artist_id AND status = 'completed'")->fetch_assoc()['count'];
 
-// Revenue calculation
-$revenue = $conn->query("SELECT SUM(final_price) as total FROM bookings WHERE artist_id = $artist_id AND status = 'completed'")->fetch_assoc();
-$total_revenue = $revenue['total'] ?? 0;
-
-// Get pending bookings
-$pending = $conn->query("
-    SELECT b.*, u.name as client_name, u.phone
+// Get recent bookings
+$recent_bookings = $conn->query("
+    SELECT b.*, u.name as client_name, u.email as client_email, u.phone as client_phone
     FROM bookings b
     JOIN users u ON b.client_id = u.user_id
-    WHERE b.artist_id = $artist_id AND b.status = 'pending'
+    WHERE b.artist_id = $artist_id
     ORDER BY b.created_at DESC
     LIMIT 5
 ");
+
+// Get total packages
+$total_packages = $conn->query("SELECT COUNT(*) as count FROM pricing WHERE artist_id = $artist_id")->fetch_assoc()['count'];
+
+// Calculate total earnings
+$total_earnings = $conn->query("
+    SELECT SUM(estimated_price) as total FROM bookings 
+    WHERE artist_id = $artist_id AND status = 'completed'
+")->fetch_assoc()['total'] ?? 0;
 ?>
 
 <!DOCTYPE html>
@@ -38,48 +55,17 @@ $pending = $conn->query("
     <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet">
     <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.0/font/bootstrap-icons.css">
     <style>
-        body {
-            background-color: #f8f9fa;
-        }
-        .navbar {
-            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
-            box-shadow: 0 2px 10px rgba(0,0,0,0.1);
-        }
-        .navbar-brand {
-            font-weight: 700;
-            font-size: 1.5rem;
-        }
-        .card {
-            border: none;
-            border-radius: 12px;
-            box-shadow: 0 4px 15px rgba(0,0,0,0.08);
-            margin-bottom: 20px;
-        }
-        .stat-card {
-            border-left: 4px solid #667eea;
-            padding: 20px;
-            background: white;
-        }
-        .stat-card h3 {
-            color: #667eea;
-            font-weight: 700;
-        }
-        .btn-primary {
-            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
-            border: none;
-        }
-        .btn-success {
-            background: #28a745;
-            border: none;
-        }
-        .btn-danger {
-            background: #dc3545;
-            border: none;
-        }
-        .badge-pending {
-            background-color: #ffc107;
-            color: #000;
-        }
+        body { background: #f8f9fa; }
+        .navbar { background: linear-gradient(135deg, #667eea 0%, #764ba2 100%); }
+        .card { border: none; border-radius: 12px; box-shadow: 0 4px 15px rgba(0,0,0,0.08); }
+        .stat-card { text-align: center; padding: 20px; }
+        .stat-number { font-size: 2.5rem; font-weight: 700; color: #667eea; }
+        .stat-label { color: #666; font-size: 0.9rem; }
+        .btn-primary { background: linear-gradient(135deg, #667eea 0%, #764ba2 100%); border: none; }
+        .booking-row { background: white; padding: 15px; border-radius: 8px; margin-bottom: 10px; display: flex; justify-content: space-between; align-items: center; }
+        .status-pending { background: #fff3cd; color: #856404; padding: 5px 10px; border-radius: 5px; font-weight: 600; }
+        .status-confirmed { background: #d1ecf1; color: #0c5460; padding: 5px 10px; border-radius: 5px; font-weight: 600; }
+        .status-completed { background: #d4edda; color: #155724; padding: 5px 10px; border-radius: 5px; font-weight: 600; }
     </style>
 </head>
 <body>
@@ -87,105 +73,100 @@ $pending = $conn->query("
     <nav class="navbar navbar-expand-lg navbar-dark">
         <div class="container-fluid">
             <a class="navbar-brand" href="../index.php">🎨 MehndiMaster</a>
-            <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#navbarNav">
-                <span class="navbar-toggler-icon"></span>
-            </button>
-            <div class="collapse navbar-collapse" id="navbarNav">
-                <ul class="navbar-nav ms-auto">
-                    <li class="nav-item">
-                        <a class="nav-link" href="portfolio.php"><i class="bi bi-images"></i> Portfolio</a>
-                    </li>
-                    <li class="nav-item">
-                        <a class="nav-link" href="pricing.php"><i class="bi bi-tag"></i> Pricing</a>
-                    </li>
-                    <li class="nav-item">
-                        <a class="nav-link" href="availability.php"><i class="bi bi-calendar"></i> Availability</a>
-                    </li>
-                    <li class="nav-item dropdown">
-                        <a class="nav-link dropdown-toggle" href="#" id="userDropdown" role="button" data-bs-toggle="dropdown">
-                            <i class="bi bi-person-circle"></i> <?php echo $_SESSION['name']; ?>
-                        </a>
-                        <ul class="dropdown-menu dropdown-menu-end" aria-labelledby="userDropdown">
-                            <li><a class="dropdown-item" href="profile.php">Profile</a></li>
-                            <li><hr class="dropdown-divider"></li>
-                            <li><a class="dropdown-item" href="../auth/logout.php">Logout</a></li>
-                        </ul>
-                    </li>
-                </ul>
+            <div class="ms-auto">
+                <span class="text-white me-3">👤 <?php echo htmlspecialchars($user['name']); ?></span>
+                <a href="../auth/logout.php" class="btn btn-outline-light">Logout</a>
             </div>
         </div>
     </nav>
 
-    <!-- Main Content -->
-    <div class="container-fluid py-4">
-        <div class="row mb-4">
-            <div class="col-md-8">
-                <h2><i class="bi bi-speedometer2"></i> Artist Dashboard</h2>
-                <p class="text-muted">Manage your mehndi bookings and services</p>
-            </div>
-        </div>
+    <div class="container mt-4 pb-5">
+        <h2 class="mb-4"><i class="bi bi-speedometer2"></i> Artist Dashboard</h2>
 
         <!-- Statistics -->
-        <div class="row">
+        <div class="row mb-4">
             <div class="col-md-3">
-                <div class="stat-card">
-                    <h3><?php echo $total_bookings['count']; ?></h3>
-                    <p>Total Bookings</p>
+                <div class="card stat-card">
+                    <div class="stat-number"><?php echo $total_bookings; ?></div>
+                    <div class="stat-label">Total Bookings</div>
                 </div>
             </div>
             <div class="col-md-3">
-                <div class="stat-card" style="border-left-color: #ffc107;">
-                    <h3 style="color: #ffc107;"><?php echo $pending_requests['count']; ?></h3>
-                    <p>Pending Requests</p>
+                <div class="card stat-card">
+                    <div class="stat-number" style="color: #ffc107;"><?php echo $pending_bookings; ?></div>
+                    <div class="stat-label">Pending</div>
                 </div>
             </div>
             <div class="col-md-3">
-                <div class="stat-card" style="border-left-color: #28a745;">
-                    <h3 style="color: #28a745;">₹<?php echo number_format($total_revenue); ?></h3>
-                    <p>Total Revenue</p>
+                <div class="card stat-card">
+                    <div class="stat-number" style="color: #17a2b8;"><?php echo $confirmed_bookings; ?></div>
+                    <div class="stat-label">Confirmed</div>
                 </div>
             </div>
             <div class="col-md-3">
-                <div class="stat-card" style="border-left-color: #17a2b8;">
-                    <h3 style="color: #17a2b8;">⭐ <?php echo $artist['rating']; ?>/5</h3>
-                    <p>Your Rating</p>
+                <div class="card stat-card">
+                    <div class="stat-number" style="color: #28a745;">₹<?php echo number_format($total_earnings); ?></div>
+                    <div class="stat-label">Total Earnings</div>
                 </div>
             </div>
         </div>
 
-        <!-- Pending Booking Requests -->
-        <div class="card">
-            <div class="card-header bg-white border-bottom">
-                <h5 class="mb-0"><i class="bi bi-clock-history"></i> Pending Booking Requests</h5>
+        <!-- Main Content -->
+        <div class="row">
+            <!-- Recent Bookings -->
+            <div class="col-md-8">
+                <div class="card p-4">
+                    <h5 class="mb-4"><i class="bi bi-calendar-check"></i> Recent Bookings</h5>
+                    <?php if ($recent_bookings->num_rows > 0): ?>
+                        <?php while ($booking = $recent_bookings->fetch_assoc()): ?>
+                            <div class="booking-row">
+                                <div>
+                                    <h6 class="mb-1">👤 <?php echo htmlspecialchars($booking['client_name']); ?></h6>
+                                    <small class="text-muted">
+                                        📅 <?php echo date('d M Y', strtotime($booking['event_date'])); ?> | 
+                                        👥 <?php echo $booking['number_of_people']; ?> guests | 
+                                        💰 ₹<?php echo number_format($booking['estimated_price']); ?>
+                                    </small>
+                                </div>
+                                <div>
+                                    <span class="status-<?php echo $booking['status']; ?>">
+                                        <?php echo ucfirst($booking['status']); ?>
+                                    </span>
+                                </div>
+                            </div>
+                        <?php endwhile; ?>
+                    <?php else: ?>
+                        <p class="text-muted">No bookings yet.</p>
+                    <?php endif; ?>
+                </div>
             </div>
-            <div class="card-body">
-                <div class="table-responsive">
-                    <table class="table table-hover">
-                        <thead>
-                            <tr>
-                                <th>Client</th>
-                                <th>Event Date</th>
-                                <th>Guests</th>
-                                <th>Amount</th>
-                                <th>Requested</th>
-                                <th>Action</th>
-                            </tr>
-                        </thead>
-                        <tbody>
-                            <?php while ($booking = $pending->fetch_assoc()): ?>
-                                <tr>
-                                    <td><strong><?php echo $booking['client_name']; ?></strong><br><span class="text-muted"><?php echo $booking['phone']; ?></span></td>
-                                    <td><?php echo date('d M Y', strtotime($booking['event_date'])); ?></td>
-                                    <td><?php echo $booking['number_of_people']; ?> people</td>
-                                    <td><strong>₹<?php echo number_format($booking['estimated_price']); ?></strong></td>
-                                    <td><?php echo date('d M Y H:i', strtotime($booking['created_at'])); ?></td>
-                                    <td>
-                                        <a href="manage-bookings.php?id=<?php echo $booking['booking_id']; ?>&action=view" class="btn btn-sm btn-outline-primary">View</a>
-                                    </td>
-                                </tr>
-                            <?php endwhile; ?>
-                        </tbody>
-                    </table>
+
+            <!-- Sidebar -->
+            <div class="col-md-4">
+                <!-- Profile Card -->
+                <div class="card p-4 mb-4">
+                    <h5 class="mb-3"><i class="bi bi-person-circle"></i> Profile</h5>
+                    <p class="mb-2"><strong>Name:</strong> <?php echo htmlspecialchars($user['name']); ?></p>
+                    <p class="mb-2"><strong>Email:</strong> <?php echo htmlspecialchars($user['email']); ?></p>
+                    <p class="mb-2"><strong>Phone:</strong> <?php echo htmlspecialchars($user['phone'] ?? 'N/A'); ?></p>
+                    <p class="mb-3"><strong>Specialization:</strong> <?php echo htmlspecialchars($artist['specialization'] ?? 'Not set'); ?></p>
+                    <a href="profile.php" class="btn btn-primary w-100">Edit Profile</a>
+                </div>
+
+                <!-- Package Info -->
+                <div class="card p-4 mb-4">
+                    <h5 class="mb-3"><i class="bi bi-bag"></i> Packages</h5>
+                    <p class="mb-3"><strong>Total Packages:</strong> <span style="font-size: 1.5rem; color: #667eea; font-weight: 700;"><?php echo $total_packages; ?></span></p>
+                    <a href="pricing.php" class="btn btn-primary w-100">Manage Packages</a>
+                </div>
+
+                <!-- Quick Links -->
+                <div class="card p-4">
+                    <h5 class="mb-3"><i class="bi bi-link-45deg"></i> Quick Links</h5>
+                    <a href="profile.php" class="btn btn-outline-primary w-100 mb-2">👤 My Profile</a>
+                    <a href="pricing.php" class="btn btn-outline-primary w-100 mb-2">💰 Manage Packages</a>
+                    <a href="portfolio.php" class="btn btn-outline-primary w-100 mb-2">🎨 Portfolio</a>
+                    <a href="availability.php" class="btn btn-outline-primary w-100">📅 Availability</a>
                 </div>
             </div>
         </div>

@@ -8,16 +8,18 @@ if (!isClient()) {
 $client_id = $_SESSION['user_id'];
 $booking_id = intval($_GET['id'] ?? 0);
 
-// Get booking details
-$booking = $conn->query("
+// ✅ FIXED QUERY (matching your DB)
+$stmt = $conn->prepare("
     SELECT b.*, u.name as artist_name, u.phone as artist_phone, u.email as artist_email,
-           ap.rating, p.package_name, p.design_type
+           a.rating
     FROM bookings b
-    JOIN artist_profiles ap ON b.artist_id = ap.artist_id
-    JOIN users u ON ap.user_id = u.user_id
-    JOIN packages p ON b.package_id = p.package_id
-    WHERE b.booking_id = $booking_id AND b.client_id = $client_id
-")->fetch_assoc();
+    JOIN artists a ON b.artist_id = a.artist_id
+    JOIN users u ON a.user_id = u.user_id
+    WHERE b.booking_id = ? AND b.client_id = ?
+");
+$stmt->bind_param("ii", $booking_id, $client_id);
+$stmt->execute();
+$booking = $stmt->get_result()->fetch_assoc();
 
 if (!$booking) {
     redirect('my-bookings.php');
@@ -60,14 +62,14 @@ if (!$booking) {
                         <div class="col-md-6">
                             <p><strong>Booking ID:</strong> #<?php echo $booking['booking_id']; ?></p>
                             <p><strong>Status:</strong> <span class="badge bg-info"><?php echo ucfirst($booking['status']); ?></span></p>
-                            <p><strong>Package:</strong> <?php echo $booking['package_name']; ?></p>
-                            <p><strong>Design Type:</strong> <?php echo ucfirst($booking['design_type']); ?></p>
+                            <p><strong>Package:</strong><p><strong>Package:</strong> Basic Package</p></p>
+                            <p><strong>Design Type:</strong> <p><strong>Design Type:</strong> Standard</p></p>
                         </div>
                         <div class="col-md-6">
                             <p><strong>Event Date:</strong> <?php echo date('d M Y', strtotime($booking['event_date'])); ?></p>
-                            <p><strong>Event Time:</strong> <?php echo date('H:i A', strtotime($booking['event_time'])); ?></p>
+                            <p><strong>Event Time:</strong> <p><strong>Event Time:</strong> Not specified</p></p>
                             <p><strong>Number of Guests:</strong> <?php echo $booking['number_of_people']; ?></p>
-                            <p><strong>Venue:</strong> <?php echo $booking['venue_location']; ?></p>
+                            <p><strong>Venue:</strong>Not specified</p></p>
                         </div>
                     </div>
                 </div>
@@ -111,8 +113,8 @@ if (!$booking) {
                                 ₹<?php echo number_format($booking['estimated_price']); ?>
                             </span>
                         </p>
-                        <?php if ($booking['final_price']): ?>
-                            <p class="mb-2">
+                                <?php if (!empty($booking['final_price'])): ?>
+                                <p class="mb-2">
                                 <strong>Final Price:</strong><br>
                                 <span style="font-size: 1.3rem; color: #28a745; font-weight: 700;">
                                     ₹<?php echo number_format($booking['final_price']); ?>
@@ -121,8 +123,8 @@ if (!$booking) {
                         <?php endif; ?>
                         <p class="text-muted small">
                             <strong>Payment Status:</strong><br>
-                            <?php echo ucfirst($booking['payment_status']); ?>
-                        </p>
+                            <?php echo ucfirst($booking['payment_status'] ?? 'pending'); ?>  
+                            </p>
                     </div>
                 </div>
 

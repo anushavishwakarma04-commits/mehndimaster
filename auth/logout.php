@@ -1,9 +1,6 @@
 <?php
-require_once('../config/db.php');
-
-// Destroy session
+session_start();
 session_destroy();
-
-// Redirect to login
-redirect('login.php');
+header("Location: ../index.php");
+exit();
 ?>
